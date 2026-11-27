@@ -1,10 +1,22 @@
-/* StockLab v1.5 - cenário fictício para continuidade de projeto. */
+/* StockLab v1.6 - cenário fictício para continuidade de projeto. */
 (() => {
   'use strict';
   const KEY = 'stocklab.demo.v14';
+  const ROLE_KEY = 'stocklab.role';
 
-  // >>> TROQUE A SENHA AQUI <<<
-  const SENHA_EXCLUSAO = 'troque-esta-senha';
+  // >>> TROQUE AS SENHAS AQUI <<<
+  const SENHA_EXCLUSAO = 'troque-esta-senha'; // pedida ao excluir um produto
+  const SENHA_ADMIN = 'troque-senha-admin';   // pedida ao entrar como Administrador
+
+  /* ---------- Níveis de acesso ---------- */
+  const ROLE_LABELS = { admin: 'Administrador', funcionario: 'Funcionário' };
+  const PERMISSIONS = {
+    admin: ['product:create', 'product:edit', 'product:delete', 'movement:create', 'finance:view', 'data:export', 'data:reset'],
+    funcionario: ['movement:create']
+  };
+  let role = null;
+  try { const r = sessionStorage.getItem(ROLE_KEY); if (PERMISSIONS[r]) role = r; } catch {}
+  const can = action => PERMISSIONS[role]?.includes(action) ?? false;
 
   const initialData = () => ({
     products: [
@@ -34,6 +46,17 @@
   let currentTab='inicio';
   let notificationTimer;
   function notify(message) { const el=$('toast'); el.textContent=message; el.classList.add('visible'); clearTimeout(notificationTimer); notificationTimer=setTimeout(()=>el.classList.remove('visible'),3500); }
+  const deny = () => notify('Você não tem permissão para esta ação.');
+
+  /* Mostra/esconde os elementos marcados com data-perm="..." no HTML */
+  function applyRole(){
+    document.querySelectorAll('[data-perm]').forEach(el => { el.style.display = can(el.dataset.perm) ? '' : 'none'; });
+    const th = $('th-actions');
+    if(th) th.style.display = (can('product:edit') || can('product:delete')) ? '' : 'none';
+    const btn = $('role-btn');
+    if(btn) btn.textContent = role ? `Perfil: ${ROLE_LABELS[role]} ⇄` : 'Perfil';
+  }
+
   function tab(name){ currentTab=name; for(const b of document.querySelectorAll('.nav-link')) b.classList.toggle('active',b.dataset.tab===name); for(const s of document.querySelectorAll('.tab-content')) s.classList.toggle('hidden',s.id!==`tab-${name}`); const titles={inicio:['Visão geral','Visão geral do estoque','Acompanhe os produtos, o saldo disponível e as últimas movimentações.'],produtos:['Produtos','Catálogo de produtos','Cadastre e mantenha as informações dos itens comercializados.'],movimentacoes:['Movimentações','Entradas e saídas','Consulte o histórico de movimentações e registre novas operações.'],sobre:['Sobre o sistema','Conheça o StockLab','Informações para a equipe responsável pela evolução desta solução.']}; const [crumb,title,desc]=titles[name]; $('crumb').textContent=crumb;$('page-title').textContent=title;$('page-description').textContent=desc;render(); }
   const status = p => p.stock===0 ? ['Sem estoque','zero'] : p.stock<5 ? ['Estoque baixo','low'] : ['Disponível','good'];
   function render(){
@@ -45,13 +68,33 @@
     $('low-stock-list').innerHTML=low.length?low.map(p=>`<div class="item-row"><div><div class="item-name">${escape(p.name)}</div><div class="item-sub">${escape(p.sku)} · ${escape(p.category)}</div></div><span class="qty-tag">${number(p.stock)} unidade(s)</span></div>`).join(''):'<div class="empty">Nenhum produto em atenção neste momento.</div>';
     const latest=[...data.movements].reverse().slice(0,4);
     $('recent-movements').innerHTML=latest.length?latest.map(m=>`<div class="item-row"><div class="movement-meta"><span class="movement-type ${m.type==='saida'?'saida':''}">${m.type==='saida'?'↗':'↙'}</span><div><div class="item-name">${escape(m.product)}</div><div class="item-sub">${m.type==='saida'?'Saída':'Entrada'} · ${new Date(m.date).toLocaleDateString('pt-BR')}</div></div></div><strong>${m.type==='saida'?'-':'+'}${number(m.quantity)}</strong></div>`).join(''):'<div class="empty">Ainda não há movimentações registradas.</div>';
-    renderProducts();renderMovements();
+    renderProducts();renderMovements();applyRole();
   }
   function filtered(){ const query=$('search-input').value.trim(); const cat=$('category-filter').value; return data.products.filter(p=>(!cat||p.category===cat)&&(!query||p.name.includes(query)||p.sku.includes(query))); }
-  function renderProducts(){let products=filtered(); $('table-summary').textContent=`Exibindo ${products.length} de ${data.products.length} produto(s)`;$('product-table').innerHTML=products.length?products.map(p=>{const[s,c]=status(p);return `<tr><td><strong>${escape(p.name)}</strong><small>${escape(p.sku)}</small></td><td>${escape(p.category)}</td><td>${money(p.price)}</td><td>${number(p.stock)}</td><td><span class="state-badge ${c}">${s}</span></td><td><div class="table-actions"><button type="button" data-edit="${p.id}">Editar</button><button type="button" class="danger" data-remove="${p.id}">Excluir</button></div></td></tr>`}).join(''):'<tr><td colspan="6" style="text-align:center;padding:35px">Nenhum produto encontrado.</td></tr>'; }
+  function renderProducts(){
+    const products=filtered();
+    const canEdit=can('product:edit'), canDelete=can('product:delete');
+    const cols=(canEdit||canDelete)?6:5;
+    $('table-summary').textContent=`Exibindo ${products.length} de ${data.products.length} produto(s)`;
+    $('product-table').innerHTML=products.length?products.map(p=>{
+      const[s,c]=status(p);
+      const actions=(canEdit||canDelete)
+        ? `<td><div class="table-actions">${canEdit?`<button type="button" data-edit="${p.id}">Editar</button>`:''}${canDelete?`<button type="button" class="danger" data-remove="${p.id}">Excluir</button>`:''}</div></td>`
+        : '';
+      return `<tr><td><strong>${escape(p.name)}</strong><small>${escape(p.sku)}</small></td><td>${escape(p.category)}</td><td>${money(p.price)}</td><td>${number(p.stock)}</td><td><span class="state-badge ${c}">${s}</span></td>${actions}</tr>`;
+    }).join(''):`<tr><td colspan="${cols}" style="text-align:center;padding:35px">Nenhum produto encontrado.</td></tr>`;
+  }
   function renderMovements(){ $('movement-table').innerHTML=data.movements.length?[...data.movements].reverse().map(m=>`<tr><td>${new Date(m.date).toLocaleString('pt-BR')}</td><td><strong>${escape(m.product)}</strong></td><td><span class="state-badge ${m.type==='entrada'?'good':'low'}">${m.type==='entrada'?'Entrada':'Saída'}</span></td><td>${number(m.quantity)}</td><td>${escape(m.note||'—')}</td></tr>`).join(''):'<tr><td colspan="5">Nenhuma movimentação registrada.</td></tr>'; }
-  function openProduct(id){$('product-form').reset(); const p=data.products.find(x=>x.id===id);$('product-dialog-title').textContent=p?'Editar produto':'Novo produto';$('product-id').value=p?.id??'';$('input-name').value=p?.name??'';$('input-sku').value=p?.sku??'';$('input-category').value=p?.category??'Informática';$('input-price').value=p?.price??'';$('input-stock').value=p?.stock??'';$('product-dialog').showModal();}
-  function saveProduct(event){event.preventDefault();const id=Number($('product-id').value); const name=$('input-name').value.trim(),sku=$('input-sku').value.trim(),category=$('input-category').value,price=Number($('input-price').value),stock=Number($('input-stock').value);if(!name||!sku||!Number.isFinite(price)||!Number.isInteger(stock)||stock<0){notify('Revise os campos do produto.');return;}if(id){const p=data.products.find(x=>x.id===id);if(p){p.name=name;p.sku=sku;p.category=category;p.stock=stock;}}else{data.products.push({id:Math.max(0,...data.products.map(p=>p.id))+1,name,sku,category,price,stock});}persist();render();$('product-dialog').close();notify(id?'Produto atualizado.':'Produto cadastrado.');}
+  function openProduct(id){
+    if(!can(id ? 'product:edit' : 'product:create')) return deny();
+    $('product-form').reset(); const p=data.products.find(x=>x.id===id);$('product-dialog-title').textContent=p?'Editar produto':'Novo produto';$('product-id').value=p?.id??'';$('input-name').value=p?.name??'';$('input-sku').value=p?.sku??'';$('input-category').value=p?.category??'Informática';$('input-price').value=p?.price??'';$('input-stock').value=p?.stock??'';$('product-dialog').showModal();
+  }
+  function saveProduct(event){
+    event.preventDefault();
+    const id=Number($('product-id').value);
+    if(!can(id ? 'product:edit' : 'product:create')) return deny();
+    const name=$('input-name').value.trim(),sku=$('input-sku').value.trim(),category=$('input-category').value,price=Number($('input-price').value),stock=Number($('input-stock').value);if(!name||!sku||!Number.isFinite(price)||!Number.isInteger(stock)||stock<0){notify('Revise os campos do produto.');return;}if(id){const p=data.products.find(x=>x.id===id);if(p){p.name=name;p.sku=sku;p.category=category;p.stock=stock;}}else{data.products.push({id:Math.max(0,...data.products.map(p=>p.id))+1,name,sku,category,price,stock});}persist();render();$('product-dialog').close();notify(id?'Produto atualizado.':'Produto cadastrado.');
+  }
 
   /* ---------- Exclusão protegida por senha ---------- */
   let pendingDeleteId = null;
@@ -99,6 +142,7 @@
   const deleteDialog = buildDeleteDialog();
 
   function removeProduct(id){
+    if(!can('product:delete')) return deny();
     const p = data.products.find(x => x.id === id);
     if(!p) return;
     pendingDeleteId = id;
@@ -111,6 +155,7 @@
 
   function confirmDelete(event){
     event.preventDefault();
+    if(!can('product:delete')) return deny();
     if($('delete-password').value !== SENHA_EXCLUSAO){
       $('delete-error').textContent = 'Senha incorreta. O produto não foi excluído.';
       $('delete-password').value = '';
@@ -125,19 +170,110 @@
   }
   /* -------------------------------------------------- */
 
-  function openMovement(){if(!data.products.length){notify('Cadastre um produto antes de movimentar.');return;}$('movement-form').reset();$('move-product').innerHTML=data.products.map(p=>`<option value="${p.id}">${escape(p.name)} · ${escape(p.sku)}</option>`).join('');$('movement-dialog').showModal();}
+  /* ---------- Escolha de perfil (login de demonstração) ---------- */
+  function buildLoginDialog(){
+    const style = document.createElement('style');
+    style.textContent = `
+      #login-dialog{border:none;border-radius:14px;padding:0;width:min(92vw,400px);box-shadow:0 20px 50px rgba(0,0,0,.25);font-family:inherit}
+      #login-dialog::backdrop{background:rgba(15,15,30,.6)}
+      #login-dialog .login-inner{padding:24px;display:flex;flex-direction:column;gap:12px}
+      #login-dialog h3{margin:0;font-size:18px}
+      #login-dialog p{margin:0;font-size:14px;color:#555}
+      #login-dialog button{padding:11px 16px;border-radius:8px;border:1px solid #cfd2dc;background:#fff;cursor:pointer;font-size:14px;font-weight:600;text-align:left}
+      #login-dialog button:hover{border-color:#6c5ce7}
+      #login-dialog .primary{background:#6c5ce7;border-color:#6c5ce7;color:#fff;text-align:center}
+      #login-dialog label{font-size:13px;font-weight:600}
+      #login-dialog input{padding:10px 12px;border:1px solid #cfd2dc;border-radius:8px;font-size:15px;width:100%;box-sizing:border-box;-webkit-text-security:disc;text-security:disc}
+      #login-dialog .login-error{color:#c0392b;font-size:13px;min-height:18px}
+      #login-dialog .hidden-step{display:none}
+    `;
+    document.head.appendChild(style);
+
+    const dlg = document.createElement('dialog');
+    dlg.id = 'login-dialog';
+    dlg.innerHTML = `
+      <div class="login-inner">
+        <h3>Entrar no StockLab</h3>
+        <div id="login-step-role" style="display:flex;flex-direction:column;gap:12px">
+          <p>Escolha o seu perfil de acesso.</p>
+          <button type="button" id="login-admin">Administrador<br><small>Gerencia produtos, movimentações e valores</small></button>
+          <button type="button" id="login-func">Funcionário<br><small>Consulta produtos e registra movimentações</small></button>
+        </div>
+        <form id="login-step-admin" class="hidden-step" autocomplete="off" style="flex-direction:column;gap:12px">
+          <p>Digite a senha do administrador.</p>
+          <label for="login-password">Senha</label>
+          <input type="text" id="login-password" autocomplete="off" data-1p-ignore data-lpignore="true" required>
+          <div class="login-error" id="login-error" role="alert"></div>
+          <button type="submit" class="primary">Entrar</button>
+          <button type="button" id="login-back">Voltar</button>
+        </form>
+      </div>`;
+    document.body.appendChild(dlg);
+
+    const stepRole = $('login-step-role'), stepAdmin = $('login-step-admin');
+    const showStep = admin => {
+      stepRole.style.display = admin ? 'none' : 'flex';
+      stepAdmin.style.display = admin ? 'flex' : 'none';
+      $('login-error').textContent = '';
+      $('login-password').value = '';
+      if(admin) $('login-password').focus();
+    };
+
+    $('login-func').addEventListener('click', () => setRole('funcionario'));
+    $('login-admin').addEventListener('click', () => showStep(true));
+    $('login-back').addEventListener('click', () => showStep(false));
+    stepAdmin.addEventListener('submit', e => {
+      e.preventDefault();
+      if($('login-password').value !== SENHA_ADMIN){
+        $('login-error').textContent = 'Senha incorreta.';
+        $('login-password').value = '';
+        $('login-password').focus();
+        return;
+      }
+      setRole('admin');
+    });
+    // sem perfil escolhido, não deixa fechar com Esc
+    dlg.addEventListener('cancel', e => { if(!role) e.preventDefault(); });
+    dlg.showStep = showStep;
+    return dlg;
+  }
+
+  const loginDialog = buildLoginDialog();
+
+  function openLogin(){
+    loginDialog.showStep(false);
+    if(!loginDialog.open) loginDialog.showModal();
+  }
+
+  function setRole(newRole){
+    role = newRole;
+    try { sessionStorage.setItem(ROLE_KEY, role); } catch {}
+    loginDialog.close();
+    tab('inicio');
+    notify(`Você entrou como ${ROLE_LABELS[role]}.`);
+  }
+
+  function logout(){
+    role = null;
+    try { sessionStorage.removeItem(ROLE_KEY); } catch {}
+    applyRole();
+    openLogin();
+  }
+  /* --------------------------------------------------------------- */
+
+  function openMovement(){if(!can('movement:create')) return deny();if(!data.products.length){notify('Cadastre um produto antes de movimentar.');return;}$('movement-form').reset();$('move-product').innerHTML=data.products.map(p=>`<option value="${p.id}">${escape(p.name)} · ${escape(p.sku)}</option>`).join('');$('movement-dialog').showModal();}
   function saveMovement(event){
     event.preventDefault();
+    if(!can('movement:create')) return deny();
     const id=Number($('move-product').value),type=$('move-type').value,quantity=Number($('move-quantity').value),note=$('move-note').value.trim(),p=data.products.find(x=>x.id===id);
     if(!p||!Number.isInteger(quantity)||quantity<1){notify('Verifique os dados da movimentação.');return;}
     if(type==='saida'&&quantity>p.stock){notify('A quantidade solicitada supera o estoque disponível.');return;}
-    // CORREÇÃO: agora a saída também altera o estoque
     if(type==='entrada') p.stock+=quantity;
     else p.stock-=quantity;
     data.movements.push({id:Math.max(0,...data.movements.map(m=>m.id))+1,product:p.name,type,quantity,note,date:new Date().toISOString()});
     persist();render();$('movement-dialog').close();notify('Movimentação registrada com sucesso.');
   }
-  function exportCsv(){const header=['Código','Nome','Categoria','Preço','Estoque'];const lines=filtered().map(p=>[p.sku,p.name,p.category,p.price,p.stock]); const csv=[header,...lines].map(a=>a.map(value=>'"'+String(value).replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='stocklab-produtos.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);notify('Exportação concluída.');}
+  function exportCsv(){if(!can('data:export')) return deny();const header=['Código','Nome','Categoria','Preço','Estoque'];const lines=filtered().map(p=>[p.sku,p.name,p.category,p.price,p.stock]); const csv=[header,...lines].map(a=>a.map(value=>'"'+String(value).replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='stocklab-produtos.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);notify('Exportação concluída.');}
   document.querySelectorAll('.nav-link').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
   document.querySelectorAll('[data-open-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.openTab)));
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
@@ -146,6 +282,8 @@
   $('search-input').addEventListener('input',renderProducts);$('category-filter').addEventListener('change',renderProducts);
   $('move-btn').addEventListener('click',openMovement);$('movement-form').addEventListener('submit',saveMovement);
   $('export-btn').addEventListener('click',exportCsv);
-  $('reset-btn').addEventListener('click',()=>{if(confirm('Restaurar os dados iniciais da demonstração? As alterações feitas neste navegador serão perdidas.')){data=initialData();persist();$('search-input').value='';$('category-filter').value='';render();notify('Dados da demonstração restaurados.');}});
+  $('role-btn').addEventListener('click',logout);
+  $('reset-btn').addEventListener('click',()=>{if(!can('data:reset')) return deny();if(confirm('Restaurar os dados iniciais da demonstração? As alterações feitas neste navegador serão perdidas.')){data=initialData();persist();$('search-input').value='';$('category-filter').value='';render();notify('Dados da demonstração restaurados.');}});
   render();
+  if(!role) openLogin();
 })();
