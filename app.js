@@ -1,7 +1,11 @@
-/* StockLab v1.4 - cenário fictício para continuidade de projeto. */
+/* StockLab v1.5 - cenário fictício para continuidade de projeto. */
 (() => {
   'use strict';
   const KEY = 'stocklab.demo.v14';
+
+  // >>> TROQUE A SENHA AQUI <<<
+  const SENHA_EXCLUSAO = 'troque-esta-senha';
+
   const initialData = () => ({
     products: [
       {id:1,name:'Notebook Slim 14',sku:'INF-101',category:'Informática',price:2899.90,stock:7},
@@ -48,9 +52,91 @@
   function renderMovements(){ $('movement-table').innerHTML=data.movements.length?[...data.movements].reverse().map(m=>`<tr><td>${new Date(m.date).toLocaleString('pt-BR')}</td><td><strong>${escape(m.product)}</strong></td><td><span class="state-badge ${m.type==='entrada'?'good':'low'}">${m.type==='entrada'?'Entrada':'Saída'}</span></td><td>${number(m.quantity)}</td><td>${escape(m.note||'—')}</td></tr>`).join(''):'<tr><td colspan="5">Nenhuma movimentação registrada.</td></tr>'; }
   function openProduct(id){$('product-form').reset(); const p=data.products.find(x=>x.id===id);$('product-dialog-title').textContent=p?'Editar produto':'Novo produto';$('product-id').value=p?.id??'';$('input-name').value=p?.name??'';$('input-sku').value=p?.sku??'';$('input-category').value=p?.category??'Informática';$('input-price').value=p?.price??'';$('input-stock').value=p?.stock??'';$('product-dialog').showModal();}
   function saveProduct(event){event.preventDefault();const id=Number($('product-id').value); const name=$('input-name').value.trim(),sku=$('input-sku').value.trim(),category=$('input-category').value,price=Number($('input-price').value),stock=Number($('input-stock').value);if(!name||!sku||!Number.isFinite(price)||!Number.isInteger(stock)||stock<0){notify('Revise os campos do produto.');return;}if(id){const p=data.products.find(x=>x.id===id);if(p){p.name=name;p.sku=sku;p.category=category;p.stock=stock;}}else{data.products.push({id:Math.max(0,...data.products.map(p=>p.id))+1,name,sku,category,price,stock});}persist();render();$('product-dialog').close();notify(id?'Produto atualizado.':'Produto cadastrado.');}
-  function removeProduct(id){data.products=data.products.filter(p=>p.id!==id);persist();render();notify('Produto excluído.');}
+
+  /* ---------- Exclusão protegida por senha ---------- */
+  let pendingDeleteId = null;
+
+  function buildDeleteDialog(){
+    const style = document.createElement('style');
+    style.textContent = `
+      #delete-dialog{border:none;border-radius:14px;padding:0;width:min(92vw,400px);box-shadow:0 20px 50px rgba(0,0,0,.25);font-family:inherit}
+      #delete-dialog::backdrop{background:rgba(15,15,30,.45)}
+      #delete-dialog form{padding:24px;display:flex;flex-direction:column;gap:12px}
+      #delete-dialog h3{margin:0;font-size:18px}
+      #delete-dialog p{margin:0;font-size:14px;color:#555}
+      #delete-dialog label{font-size:13px;font-weight:600}
+      #delete-dialog input{padding:10px 12px;border:1px solid #cfd2dc;border-radius:8px;font-size:15px;width:100%;box-sizing:border-box;-webkit-text-security:disc;text-security:disc}
+      #delete-dialog input:focus{outline:2px solid #6c5ce7;border-color:transparent}
+      #delete-dialog .delete-error{color:#c0392b;font-size:13px;min-height:18px}
+      #delete-dialog .delete-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+      #delete-dialog button{padding:9px 16px;border-radius:8px;border:1px solid #cfd2dc;background:#fff;cursor:pointer;font-size:14px;font-weight:600}
+      #delete-dialog button.confirm{background:#c0392b;border-color:#c0392b;color:#fff}
+    `;
+    document.head.appendChild(style);
+
+    const dlg = document.createElement('dialog');
+    dlg.id = 'delete-dialog';
+    dlg.innerHTML = `
+      <form id="delete-form" autocomplete="off">
+        <h3>Excluir produto</h3>
+        <p id="delete-message"></p>
+        <label for="delete-password">Senha de autorização</label>
+        <input type="text" id="delete-password" autocomplete="off" data-1p-ignore data-lpignore="true" required>
+        <div class="delete-error" id="delete-error" role="alert"></div>
+        <div class="delete-actions">
+          <button type="button" id="delete-cancel">Cancelar</button>
+          <button type="submit" class="confirm">Excluir</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+
+    $('delete-cancel').addEventListener('click', () => dlg.close());
+    $('delete-form').addEventListener('submit', confirmDelete);
+    dlg.addEventListener('close', () => { pendingDeleteId = null; $('delete-password').value = ''; });
+    return dlg;
+  }
+
+  const deleteDialog = buildDeleteDialog();
+
+  function removeProduct(id){
+    const p = data.products.find(x => x.id === id);
+    if(!p) return;
+    pendingDeleteId = id;
+    $('delete-message').textContent = `Para excluir "${p.name}", digite a senha de autorização.`;
+    $('delete-password').value = '';
+    $('delete-error').textContent = '';
+    deleteDialog.showModal();
+    $('delete-password').focus();
+  }
+
+  function confirmDelete(event){
+    event.preventDefault();
+    if($('delete-password').value !== SENHA_EXCLUSAO){
+      $('delete-error').textContent = 'Senha incorreta. O produto não foi excluído.';
+      $('delete-password').value = '';
+      $('delete-password').focus();
+      return;
+    }
+    data.products = data.products.filter(p => p.id !== pendingDeleteId);
+    persist();
+    render();
+    deleteDialog.close();
+    notify('Produto excluído.');
+  }
+  /* -------------------------------------------------- */
+
   function openMovement(){if(!data.products.length){notify('Cadastre um produto antes de movimentar.');return;}$('movement-form').reset();$('move-product').innerHTML=data.products.map(p=>`<option value="${p.id}">${escape(p.name)} · ${escape(p.sku)}</option>`).join('');$('movement-dialog').showModal();}
-  function saveMovement(event){event.preventDefault();const id=Number($('move-product').value),type=$('move-type').value,quantity=Number($('move-quantity').value),note=$('move-note').value.trim(),p=data.products.find(x=>x.id===id);if(!p||!Number.isInteger(quantity)||quantity<1){notify('Verifique os dados da movimentação.');return;}if(type==='saida'&&quantity>p.stock){notify('A quantidade solicitada supera o estoque disponível.');return;}if(type==='entrada') p.stock+=quantity;else p.stock-=quantity;data.movements.push({id:Math.max(0,...data.movements.map(m=>m.id))+1,product:p.name,type,quantity,note,date:new Date().toISOString()});persist();render();$('movement-dialog').close();notify('Movimentação registrada com sucesso.');}
+  function saveMovement(event){
+    event.preventDefault();
+    const id=Number($('move-product').value),type=$('move-type').value,quantity=Number($('move-quantity').value),note=$('move-note').value.trim(),p=data.products.find(x=>x.id===id);
+    if(!p||!Number.isInteger(quantity)||quantity<1){notify('Verifique os dados da movimentação.');return;}
+    if(type==='saida'&&quantity>p.stock){notify('A quantidade solicitada supera o estoque disponível.');return;}
+    // CORREÇÃO: agora a saída também altera o estoque
+    if(type==='entrada') p.stock+=quantity;
+    else p.stock-=quantity;
+    data.movements.push({id:Math.max(0,...data.movements.map(m=>m.id))+1,product:p.name,type,quantity,note,date:new Date().toISOString()});
+    persist();render();$('movement-dialog').close();notify('Movimentação registrada com sucesso.');
+  }
   function exportCsv(){const header=['Código','Nome','Categoria','Preço','Estoque'];const lines=filtered().map(p=>[p.sku,p.name,p.category,p.price,p.stock]); const csv=[header,...lines].map(a=>a.map(value=>'"'+String(value).replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='stocklab-produtos.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);notify('Exportação concluída.');}
   document.querySelectorAll('.nav-link').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
   document.querySelectorAll('[data-open-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.openTab)));
