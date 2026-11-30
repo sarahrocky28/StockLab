@@ -1,12 +1,18 @@
-/* StockLab v1.6 - cenário fictício para continuidade de projeto. */
+/* StockLab v1.7 - cenário fictício para continuidade de projeto. */
 (() => {
   'use strict';
   const KEY = 'stocklab.demo.v14';
-  const ROLE_KEY = 'stocklab.role';
+  const USERS_KEY = 'stocklab.users.v1';
+  const SESSION_KEY = 'stocklab.session';
 
-  // >>> TROQUE AS SENHAS AQUI <<<
+  // >>> TROQUE A SENHA AQUI <<<
   const SENHA_EXCLUSAO = 'troque-esta-senha'; // pedida ao excluir um produto
-  const SENHA_ADMIN = 'troque-senha-admin';   // pedida ao entrar como Administrador
+
+  /* Contas criadas na primeira vez que o sistema abre (podem ter a senha trocada no "Meu perfil") */
+  const DEFAULT_USERS = [
+    { username: 'admin', name: 'Administrador', role: 'admin', password: 'admin123' },
+    { username: 'funcionario', name: 'Funcionário', role: 'funcionario', password: 'func123' }
+  ];
 
   /* ---------- Níveis de acesso ---------- */
   const ROLE_LABELS = { admin: 'Administrador', funcionario: 'Funcionário' };
@@ -14,9 +20,52 @@
     admin: ['product:create', 'product:edit', 'product:delete', 'movement:create', 'finance:view', 'data:export', 'data:reset'],
     funcionario: ['movement:create']
   };
+  const PERM_LABELS = [
+    ['product:create', 'Cadastrar produtos'],
+    ['product:edit', 'Alterar produtos'],
+    ['product:delete', 'Excluir produtos'],
+    ['movement:create', 'Registrar entradas e saídas'],
+    ['finance:view', 'Ver o valor em estoque'],
+    ['data:export', 'Exportar CSV'],
+    ['data:reset', 'Restaurar dados']
+  ];
+  let users = [];
+  let currentUser = null;
   let role = null;
-  try { const r = sessionStorage.getItem(ROLE_KEY); if (PERMISSIONS[r]) role = r; } catch {}
   const can = action => PERMISSIONS[role]?.includes(action) ?? false;
+
+  /* ---------- Senhas: guardamos só o hash, nunca a senha ---------- */
+  async function hashPassword(username, password){
+    const text = `stocklab:${String(username).toLowerCase()}:${password}`;
+    if(globalThis.crypto?.subtle){
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    // alternativa simples para navegadores sem suporte (contexto não seguro)
+    let h = 5381;
+    for(const ch of text) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+    return 'fb' + h.toString(16);
+  }
+  function loadUsers(){
+    try {
+      const saved = JSON.parse(localStorage.getItem(USERS_KEY));
+      if(Array.isArray(saved) && saved.length && saved.every(u => u.username && u.hash && PERMISSIONS[u.role])) return saved;
+    } catch {}
+    return null;
+  }
+  const saveUsers = () => { try { localStorage.setItem(USERS_KEY, JSON.stringify(users)); } catch { notify('Não foi possível salvar as contas neste navegador.'); } };
+  async function seedUsers(){
+    const list = [];
+    for(const u of DEFAULT_USERS) list.push({ username: u.username, name: u.name, role: u.role, hash: await hashPassword(u.username, u.password) });
+    users = list;
+    saveUsers();
+    return list;
+  }
+  const initials = name => {
+    const parts = String(name).trim().split(/\s+/).filter(Boolean);
+    if(!parts.length) return '?';
+    return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  };
 
   const initialData = () => ({
     products: [
@@ -48,16 +97,29 @@
   function notify(message) { const el=$('toast'); el.textContent=message; el.classList.add('visible'); clearTimeout(notificationTimer); notificationTimer=setTimeout(()=>el.classList.remove('visible'),3500); }
   const deny = () => notify('Você não tem permissão para esta ação.');
 
-  /* Mostra/esconde os elementos marcados com data-perm="..." no HTML */
+  /* Mostra/esconde os elementos marcados com data-perm="..." no HTML e atualiza o topo */
   function applyRole(){
     document.querySelectorAll('[data-perm]').forEach(el => { el.style.display = can(el.dataset.perm) ? '' : 'none'; });
     const th = $('th-actions');
     if(th) th.style.display = (can('product:edit') || can('product:delete')) ? '' : 'none';
     const btn = $('role-btn');
-    if(btn) btn.textContent = role ? `Perfil: ${ROLE_LABELS[role]} ⇄` : 'Perfil';
+    if(btn){ btn.textContent = 'Sair'; btn.title = 'Sair da conta'; }
+    const av = document.querySelector('.topbar .avatar');
+    if(av && currentUser){ av.textContent = initials(currentUser.name); av.title = `${currentUser.name} · abrir Meu perfil`; }
   }
 
-  function tab(name){ currentTab=name; for(const b of document.querySelectorAll('.nav-link')) b.classList.toggle('active',b.dataset.tab===name); for(const s of document.querySelectorAll('.tab-content')) s.classList.toggle('hidden',s.id!==`tab-${name}`); const titles={inicio:['Visão geral','Visão geral do estoque','Acompanhe os produtos, o saldo disponível e as últimas movimentações.'],produtos:['Produtos','Catálogo de produtos','Cadastre e mantenha as informações dos itens comercializados.'],movimentacoes:['Movimentações','Entradas e saídas','Consulte o histórico de movimentações e registre novas operações.'],sobre:['Sobre o sistema','Conheça o StockLab','Informações para a equipe responsável pela evolução desta solução.']}; const [crumb,title,desc]=titles[name]; $('crumb').textContent=crumb;$('page-title').textContent=title;$('page-description').textContent=desc;render(); }
+  function tab(name){
+    currentTab=name;
+    for(const b of document.querySelectorAll('.nav-link')) b.classList.toggle('active',b.dataset.tab===name);
+    for(const s of document.querySelectorAll('.tab-content')) s.classList.toggle('hidden',s.id!==`tab-${name}`);
+    const titles={inicio:['Visão geral','Visão geral do estoque','Acompanhe os produtos, o saldo disponível e as últimas movimentações.'],produtos:['Produtos','Catálogo de produtos','Cadastre e mantenha as informações dos itens comercializados.'],movimentacoes:['Movimentações','Entradas e saídas','Consulte o histórico de movimentações e registre novas operações.'],perfil:['Meu perfil','Configurações do perfil','Atualize seus dados e a sua senha de acesso.'],sobre:['Sobre o sistema','Conheça o StockLab','Informações para a equipe responsável pela evolução desta solução.']};
+    const [crumb,title,desc]=titles[name];
+    $('crumb').textContent=crumb;$('page-title').textContent=title;$('page-description').textContent=desc;
+    const heroActions = document.querySelector('.hero-actions');
+    if(heroActions) heroActions.style.display = name==='perfil' ? 'none' : '';
+    render();
+    if(name==='perfil') fillProfile();
+  }
   const status = p => p.stock===0 ? ['Sem estoque','zero'] : p.stock<5 ? ['Estoque baixo','low'] : ['Disponível','good'];
   function render(){
     $('metric-products').textContent=number(data.products.length);
@@ -170,96 +232,206 @@
   }
   /* -------------------------------------------------- */
 
-  /* ---------- Escolha de perfil (login de demonstração) ---------- */
-  function buildLoginDialog(){
+  /* ---------- Tela de login ---------- */
+  function buildLoginScreen(){
     const style = document.createElement('style');
     style.textContent = `
-      #login-dialog{border:none;border-radius:14px;padding:0;width:min(92vw,400px);box-shadow:0 20px 50px rgba(0,0,0,.25);font-family:inherit}
-      #login-dialog::backdrop{background:rgba(15,15,30,.6)}
-      #login-dialog .login-inner{padding:24px;display:flex;flex-direction:column;gap:12px}
-      #login-dialog h3{margin:0;font-size:18px}
-      #login-dialog p{margin:0;font-size:14px;color:#555}
-      #login-dialog button{padding:11px 16px;border-radius:8px;border:1px solid #cfd2dc;background:#fff;cursor:pointer;font-size:14px;font-weight:600;text-align:left}
-      #login-dialog button:hover{border-color:#6c5ce7}
-      #login-dialog .primary{background:#6c5ce7;border-color:#6c5ce7;color:#fff;text-align:center}
-      #login-dialog label{font-size:13px;font-weight:600}
-      #login-dialog input{padding:10px 12px;border:1px solid #cfd2dc;border-radius:8px;font-size:15px;width:100%;box-sizing:border-box;-webkit-text-security:disc;text-security:disc}
-      #login-dialog .login-error{color:#c0392b;font-size:13px;min-height:18px}
-      #login-dialog .hidden-step{display:none}
+      #login-screen{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:linear-gradient(135deg,#f4f2ff,#e6ebf7);padding:20px;font-family:inherit}
+      #login-screen .login-card{background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(40,30,120,.18);padding:32px;width:min(100%,380px);display:flex;flex-direction:column;gap:14px}
+      #login-screen h1{margin:0;font-size:26px}
+      #login-screen p{margin:0;font-size:14px;color:#555}
+      #login-screen label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+      #login-screen input{padding:11px 12px;border:1px solid #cfd2dc;border-radius:8px;font-size:15px;width:100%;box-sizing:border-box}
+      #login-screen input:focus{outline:2px solid #6c5ce7;border-color:transparent}
+      #login-screen .secret{-webkit-text-security:disc;text-security:disc}
+      #login-screen .login-error{color:#c0392b;font-size:13px;min-height:18px}
+      #login-screen .login-btn{padding:12px 16px;border-radius:8px;border:none;background:#6c5ce7;color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+      #login-screen .login-btn:disabled{opacity:.6;cursor:wait}
+      #login-screen .login-hint{background:#f4f5f8;border-radius:8px;padding:10px 12px;font-size:12px;color:#555;line-height:1.5}
     `;
     document.head.appendChild(style);
 
-    const dlg = document.createElement('dialog');
-    dlg.id = 'login-dialog';
-    dlg.innerHTML = `
-      <div class="login-inner">
-        <h3>Entrar no StockLab</h3>
-        <div id="login-step-role" style="display:flex;flex-direction:column;gap:12px">
-          <p>Escolha o seu perfil de acesso.</p>
-          <button type="button" id="login-admin">Administrador<br><small>Gerencia produtos, movimentações e valores</small></button>
-          <button type="button" id="login-func">Funcionário<br><small>Consulta produtos e registra movimentações</small></button>
-        </div>
-        <form id="login-step-admin" class="hidden-step" autocomplete="off" style="flex-direction:column;gap:12px">
-          <p>Digite a senha do administrador.</p>
-          <label for="login-password">Senha</label>
-          <input type="text" id="login-password" autocomplete="off" data-1p-ignore data-lpignore="true" required>
-          <div class="login-error" id="login-error" role="alert"></div>
-          <button type="submit" class="primary">Entrar</button>
-          <button type="button" id="login-back">Voltar</button>
-        </form>
-      </div>`;
-    document.body.appendChild(dlg);
+    const screen = document.createElement('div');
+    screen.id = 'login-screen';
+    screen.innerHTML = `
+      <form class="login-card" id="login-form" autocomplete="off">
+        <h1>StockLab</h1>
+        <p>Entre para acessar o painel de estoque.</p>
+        <label>Usuário<input type="text" id="login-user" autocomplete="off" data-1p-ignore data-lpignore="true" required></label>
+        <label>Senha<input type="text" class="secret" id="login-password" autocomplete="off" data-1p-ignore data-lpignore="true" required></label>
+        <div class="login-error" id="login-error" role="alert"></div>
+        <button type="submit" class="login-btn" id="login-submit">Entrar</button>
+        <div class="login-hint"><b>Contas de demonstração</b><br>Administrador: admin / admin123<br>Funcionário: funcionario / func123</div>
+      </form>`;
+    document.body.appendChild(screen);
+    $('login-form').addEventListener('submit', handleLogin);
+    return screen;
+  }
 
-    const stepRole = $('login-step-role'), stepAdmin = $('login-step-admin');
-    const showStep = admin => {
-      stepRole.style.display = admin ? 'none' : 'flex';
-      stepAdmin.style.display = admin ? 'flex' : 'none';
-      $('login-error').textContent = '';
-      $('login-password').value = '';
-      if(admin) $('login-password').focus();
-    };
+  const loginScreen = buildLoginScreen();
+  const setAppLocked = locked => { const layout = document.querySelector('.layout'); if(layout) layout.inert = locked; };
 
-    $('login-func').addEventListener('click', () => setRole('funcionario'));
-    $('login-admin').addEventListener('click', () => showStep(true));
-    $('login-back').addEventListener('click', () => showStep(false));
-    stepAdmin.addEventListener('submit', e => {
-      e.preventDefault();
-      if($('login-password').value !== SENHA_ADMIN){
-        $('login-error').textContent = 'Senha incorreta.';
+  function showLogin(){
+    $('login-user').value = '';
+    $('login-password').value = '';
+    $('login-error').textContent = '';
+    loginScreen.style.display = 'flex';
+    setAppLocked(true);
+    $('login-user').focus();
+  }
+
+  async function handleLogin(event){
+    event.preventDefault();
+    const username = $('login-user').value.trim().toLowerCase();
+    const password = $('login-password').value;
+    const btn = $('login-submit');
+    btn.disabled = true;
+    try {
+      const user = users.find(u => u.username === username);
+      const ok = user && user.hash === await hashPassword(user.username, password);
+      if(!ok){
+        $('login-error').textContent = 'Usuário ou senha incorretos.';
         $('login-password').value = '';
         $('login-password').focus();
         return;
       }
-      setRole('admin');
-    });
-    // sem perfil escolhido, não deixa fechar com Esc
-    dlg.addEventListener('cancel', e => { if(!role) e.preventDefault(); });
-    dlg.showStep = showStep;
-    return dlg;
+      startSession(user);
+    } finally { btn.disabled = false; }
   }
 
-  const loginDialog = buildLoginDialog();
-
-  function openLogin(){
-    loginDialog.showStep(false);
-    if(!loginDialog.open) loginDialog.showModal();
-  }
-
-  function setRole(newRole){
-    role = newRole;
-    try { sessionStorage.setItem(ROLE_KEY, role); } catch {}
-    loginDialog.close();
+  function startSession(user){
+    currentUser = user;
+    role = user.role;
+    try { sessionStorage.setItem(SESSION_KEY, user.username); } catch {}
+    loginScreen.style.display = 'none';
+    setAppLocked(false);
     tab('inicio');
-    notify(`Você entrou como ${ROLE_LABELS[role]}.`);
+    notify(`Bem-vindo(a), ${user.name}!`);
   }
 
   function logout(){
+    currentUser = null;
     role = null;
-    try { sessionStorage.removeItem(ROLE_KEY); } catch {}
+    try { sessionStorage.removeItem(SESSION_KEY); } catch {}
     applyRole();
-    openLogin();
+    showLogin();
   }
-  /* --------------------------------------------------------------- */
+  /* ----------------------------------- */
+
+  /* ---------- Tela Meu perfil ---------- */
+  function buildProfileTab(){
+    const style = document.createElement('style');
+    style.textContent = `
+      #tab-perfil .profile-panel{padding:24px;display:grid;gap:30px;max-width:720px}
+      #tab-perfil .profile-head{display:flex;align-items:center;gap:16px}
+      #tab-perfil .profile-avatar{width:56px;height:56px;border-radius:50%;background:#ece9ff;color:#5b4bd6;display:grid;place-items:center;font-weight:700;font-size:18px;flex:none}
+      #tab-perfil .profile-head h2,#tab-perfil .profile-head p{margin:0}
+      #tab-perfil .profile-form{display:flex;flex-direction:column;gap:12px}
+      #tab-perfil .profile-form h3{margin:0}
+      #tab-perfil .profile-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+      #tab-perfil .profile-form input{padding:10px 12px;border:1px solid #cfd2dc;border-radius:8px;font-size:15px}
+      #tab-perfil .profile-form input:disabled{background:#f4f5f8;color:#777}
+      #tab-perfil .profile-form .button{align-self:flex-start}
+      #tab-perfil .secret{-webkit-text-security:disc;text-security:disc}
+      #tab-perfil .profile-error{color:#c0392b;font-size:13px;min-height:18px}
+      #tab-perfil .perm-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}
+      #tab-perfil .perm-list .ok{color:#1e7a46}
+      #tab-perfil .perm-list .no{color:#999}
+    `;
+    document.head.appendChild(style);
+
+    const navBtn = document.createElement('button');
+    navBtn.className = 'nav-link';
+    navBtn.dataset.tab = 'perfil';
+    navBtn.innerHTML = '<span>☺</span> Meu perfil';
+    navBtn.addEventListener('click', () => tab('perfil'));
+    const sobreBtn = document.querySelector('.nav-link[data-tab="sobre"]');
+    if(sobreBtn) sobreBtn.before(navBtn); else document.querySelector('.navigation')?.appendChild(navBtn);
+
+    const section = document.createElement('section');
+    section.className = 'tab-content hidden';
+    section.id = 'tab-perfil';
+    section.innerHTML = `
+      <div class="panel profile-panel">
+        <div class="profile-head">
+          <span class="profile-avatar" id="profile-avatar">?</span>
+          <div><h2 id="profile-title"></h2><p id="profile-sub"></p></div>
+        </div>
+        <form class="profile-form" id="profile-form" autocomplete="off">
+          <h3>Dados da conta</h3>
+          <label>Nome de exibição<input id="profile-name" maxlength="40" required autocomplete="off"></label>
+          <label>Usuário<input id="profile-username" disabled></label>
+          <label>Perfil de acesso<input id="profile-role" disabled></label>
+          <button type="submit" class="button primary">Salvar alterações</button>
+        </form>
+        <form class="profile-form" id="password-form" autocomplete="off">
+          <h3>Alterar senha</h3>
+          <label>Senha atual<input type="text" class="secret" id="pw-current" autocomplete="off" data-1p-ignore data-lpignore="true"></label>
+          <label>Nova senha (mínimo 6 caracteres)<input type="text" class="secret" id="pw-new" autocomplete="off" data-1p-ignore data-lpignore="true"></label>
+          <label>Confirmar nova senha<input type="text" class="secret" id="pw-confirm" autocomplete="off" data-1p-ignore data-lpignore="true"></label>
+          <div class="profile-error" id="pw-error" role="alert"></div>
+          <button type="submit" class="button primary">Alterar senha</button>
+        </form>
+        <div class="profile-form">
+          <h3>O que o seu perfil pode fazer</h3>
+          <ul class="perm-list" id="perm-list"></ul>
+        </div>
+      </div>`;
+    const main = document.querySelector('main.main');
+    const footer = main?.querySelector('footer');
+    if(footer) main.insertBefore(section, footer); else main?.appendChild(section);
+
+    $('profile-form').addEventListener('submit', saveProfile);
+    $('password-form').addEventListener('submit', changePassword);
+  }
+
+  function fillProfile(){
+    if(!currentUser) return;
+    $('profile-avatar').textContent = initials(currentUser.name);
+    $('profile-title').textContent = currentUser.name;
+    $('profile-sub').textContent = `${ROLE_LABELS[role]} · @${currentUser.username}`;
+    $('profile-name').value = currentUser.name;
+    $('profile-username').value = currentUser.username;
+    $('profile-role').value = ROLE_LABELS[role];
+    $('pw-current').value = '';
+    $('pw-new').value = '';
+    $('pw-confirm').value = '';
+    $('pw-error').textContent = '';
+    $('perm-list').innerHTML = '<li class="ok">✓ Visualizar produtos e alertas de estoque</li>' +
+      PERM_LABELS.map(([perm, label]) => `<li class="${can(perm) ? 'ok' : 'no'}">${can(perm) ? '✓' : '✕'} ${label}</li>`).join('');
+  }
+
+  function saveProfile(event){
+    event.preventDefault();
+    if(!currentUser) return;
+    const name = $('profile-name').value.trim();
+    if(name.length < 2){ notify('Digite um nome com pelo menos 2 caracteres.'); return; }
+    currentUser.name = name;
+    saveUsers();
+    applyRole();
+    fillProfile();
+    notify('Perfil atualizado.');
+  }
+
+  async function changePassword(event){
+    event.preventDefault();
+    if(!currentUser) return;
+    const err = $('pw-error');
+    const current = $('pw-current').value, next = $('pw-new').value, confirmation = $('pw-confirm').value;
+    err.textContent = '';
+    if(!current || !next || !confirmation){ err.textContent = 'Preencha os três campos.'; return; }
+    if(await hashPassword(currentUser.username, current) !== currentUser.hash){ err.textContent = 'A senha atual está incorreta.'; return; }
+    if(next.length < 6){ err.textContent = 'A nova senha precisa ter pelo menos 6 caracteres.'; return; }
+    if(next !== confirmation){ err.textContent = 'A confirmação não é igual à nova senha.'; return; }
+    if(next === current){ err.textContent = 'A nova senha deve ser diferente da atual.'; return; }
+    currentUser.hash = await hashPassword(currentUser.username, next);
+    saveUsers();
+    $('pw-current').value = '';
+    $('pw-new').value = '';
+    $('pw-confirm').value = '';
+    notify('Senha alterada com sucesso.');
+  }
+  /* ------------------------------------ */
 
   function openMovement(){if(!can('movement:create')) return deny();if(!data.products.length){notify('Cadastre um produto antes de movimentar.');return;}$('movement-form').reset();$('move-product').innerHTML=data.products.map(p=>`<option value="${p.id}">${escape(p.name)} · ${escape(p.sku)}</option>`).join('');$('movement-dialog').showModal();}
   function saveMovement(event){
@@ -274,7 +446,9 @@
     persist();render();$('movement-dialog').close();notify('Movimentação registrada com sucesso.');
   }
   function exportCsv(){if(!can('data:export')) return deny();const header=['Código','Nome','Categoria','Preço','Estoque'];const lines=filtered().map(p=>[p.sku,p.name,p.category,p.price,p.stock]); const csv=[header,...lines].map(a=>a.map(value=>'"'+String(value).replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='stocklab-produtos.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);notify('Exportação concluída.');}
-  document.querySelectorAll('.nav-link').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
+
+  buildProfileTab();
+  document.querySelectorAll('.nav-link').forEach(b=>{ if(b.dataset.tab!=='perfil') b.addEventListener('click',()=>tab(b.dataset.tab)); });
   document.querySelectorAll('[data-open-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.openTab)));
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
   $('add-btn').addEventListener('click',()=>openProduct());$('product-form').addEventListener('submit',saveProduct);
@@ -283,7 +457,23 @@
   $('move-btn').addEventListener('click',openMovement);$('movement-form').addEventListener('submit',saveMovement);
   $('export-btn').addEventListener('click',exportCsv);
   $('role-btn').addEventListener('click',logout);
+  const avatarEl = document.querySelector('.topbar .avatar');
+  if(avatarEl){
+    avatarEl.style.cursor = 'pointer';
+    avatarEl.tabIndex = 0;
+    avatarEl.addEventListener('click',()=>{ if(currentUser) tab('perfil'); });
+    avatarEl.addEventListener('keydown',e=>{ if(e.key==='Enter' && currentUser) tab('perfil'); });
+  }
   $('reset-btn').addEventListener('click',()=>{if(!can('data:reset')) return deny();if(confirm('Restaurar os dados iniciais da demonstração? As alterações feitas neste navegador serão perdidas.')){data=initialData();persist();$('search-input').value='';$('category-filter').value='';render();notify('Dados da demonstração restaurados.');}});
-  render();
-  if(!role) openLogin();
+
+  async function init(){
+    users = loadUsers() || await seedUsers();
+    let sessionUser = null;
+    try { sessionUser = sessionStorage.getItem(SESSION_KEY); } catch {}
+    const user = users.find(u => u.username === sessionUser);
+    if(user){ currentUser = user; role = user.role; }
+    render();
+    if(!currentUser) showLogin();
+  }
+  init();
 })();
