@@ -1,26 +1,32 @@
-STOCKLAB - VERSAO 1.4 | SISTEMA FICTICIO PARA ANALISE DE PROJETO
+STOCKLAB - VERSAO 1.5 | SISTEMA FICTICIO PARA ATIVIDADE EDUCACIONAL
 
-1) Extraia todo o arquivo ZIP para uma pasta no computador.
+1) Extraia todo o arquivo ZIP (ou clone o repositorio) para uma pasta no computador.
 2) Abra o arquivo index.html no navegador Google Chrome ou Microsoft Edge.
-3) Explore as paginas Visao geral, Produtos, Movimentacoes e Sobre o sistema.
-4) Caso precise reiniciar as informacoes, clique em "Restaurar dados".
-5) Os registros ficam apenas no navegador utilizado; nao ha servidor ou banco externo.
-
-SOBRE O PROJETO
-O sistema foi recebido de uma empresa anterior. A equipe atual devera compreender
-as funcionalidades existentes e elaborar um PLANO DE EVOLUCAO DO SOFTWARE.
-O objetivo NAO e desenvolver casos de teste formais nesta atividade.
+   Se preferir, use a extensao Live Server do VS Code (endereco http://127.0.0.1:5500).
+3) Na tela de login, entre com uma das contas de demonstracao:
+      Administrador: admin / admin123
+      Funcionario:   funcionario / func123
+4) Explore as paginas Visao geral, Produtos, Movimentacoes, Meu perfil e Sobre o sistema.
+   Os recursos disponiveis dependem do perfil (veja o README.md).
+5) Caso precise reiniciar os produtos e as movimentacoes, entre como administrador
+   e clique em "Restaurar dados".
+6) Os registros ficam apenas no navegador utilizado; nao ha servidor ou banco externo.
 
 ARQUIVOS
-index.html - estrutura da interface
-styles.css - aparencia das telas
-app.js - regras da aplicacao e armazenamento local
-Roteiro_Alunos_StockLab.pdf - orientacoes da atividade
+index.html     - estrutura da interface
+styles.css     - aparencia das telas
+app.js         - regras da aplicacao, login, perfis de acesso e armazenamento local
+LEIA-ME.txt    - este arquivo
+README.md      - apresentacao do projeto e instrucoes de execucao
+CHANGELOG.md   - historico de mudancas e pendencias
+docs/          - ARQUITETURA.md e MANUAL_USUARIO.md
 
 AMBIENTE
 Pode abrir diretamente no navegador, sem instalar Node, banco de dados ou Docker.
-Em navegadores que restringem armazenamento local em arquivos, a turma pode
-utilizar a extensao Live Server do VS Code ou um servidor local HTTP simples.
+Cada endereco (arquivo aberto direto x Live Server) guarda seus proprios dados no
+navegador; por isso as informacoes podem parecer diferentes entre eles.
 
 AVISO
-Software demonstrativo, sem autenticacao e sem backend; nao usar para dados reais.
+Software demonstrativo. O login e uma TELA DEMONSTRATIVA: nao existe validacao em
+servidor e as contas ficam no proprio navegador. Nao usar para dados reais nem para
+guardar senhas reais.
